@@ -1,1 +1,0 @@
-import{s as o}from"./SimpleGeometryCursor-e3941f41.js";import"./Point2D-8670b78e.js";import{G as u}from"./UnitFactory-ee93c12d.js";import"./Envelope2D-b051aa09.js";const t=new u;function m(n,r,e){return t.execute(n,r,e,null)}function f(n,r){return t.executeMany(new o(n),r,null).next()}function l(){return t.supportsCurves()}export{f as o,m as r,l as s};

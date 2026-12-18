@@ -1,1 +1,0 @@
-import"./Point2D-8670b78e.js";import{q as c}from"./UnitFactory-ee93c12d.js";import"./Envelope2D-b051aa09.js";import"./Transformation2D-12a631ef.js";import"./SimpleGeometryCursor-e3941f41.js";import"./index-e26187ea.js";import"./OperatorDefinitions-181ceaf8.js";export{c as OperatorProject};
