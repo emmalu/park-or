@@ -5,7 +5,6 @@
 
 </script>
 
-<p>Michael Scott's <em>other</em> kind of <em><a href="https://youtu.be/0Kvw2BPKjz0" target="_blank" rel="noreferrer" >Parkour</a></em>...</p>
 <small>
   Developed by
   <a href="https://emmalu.net" target="_blank" rel="noreferrer">emmalu</a>
@@ -13,6 +12,12 @@
 </small>
 <style>
   small{
-    position: static;
+    padding-bottom: 0.25rem;
+  }
+  a, a:hover {
+    color: var(--orange);
+  }
+  a:hover {
+    text-decoration: underline;
   }
 </style>

@@ -1,11 +1,11 @@
 <script>
     import playSVG from "./../assets/play-fill.svg";
-    import { allParkAttributes, regionalStats } from "../data/stores";
-    import { PARKS_URL, NON_AMENITY_FIELDS, HOME } from "../data/constants";
+    import { tick } from "svelte";
+    import ParkCard from "./ParkCard.svelte";
+    import { PARKS_URL, PARK_FIELDS, AMENITIES, HOME } from "../data/constants";
 
     import {
         Map,
-        Popup,
         LngLatBounds,
         NavigationControl,
         GeolocateControl,
@@ -18,45 +18,31 @@
     // MapLibre can't locate its worker file by itself once bundled
     setWorkerUrl(workerUrl);
 
-    export let parkNumberText = "";
+    const SHUFFLE_STEPS = 16;
+    const SHUFFLE_INTERVAL = 150; // milliseconds
 
-    export let parkFields = [];
-
-    const amenityFields = parkFields.sort().filter((field) => !NON_AMENITY_FIELDS.includes(field));
-
+    let map;
+    let mapContainer;
     let parks = [];
     let selectedAmenities = [];
+    let selectedPark = null;
+    let shuffling = false;
+
+    // parks with any of the selected amenities, or every park when none are selected
+    $: filteredParks = parks.filter(({ properties }) =>
+        selectedAmenities.length === 0 || selectedAmenities.some((amenity) => properties[amenity] === "YES")
+    );
+    // some parks have no shape to zoom to
+    $: candidates = filteredParks.filter((park) => park.geometry);
 
     const fetchParks = async () => {
         const params = new URLSearchParams({
             where: "STATUS = 'ACTIVE'",
-            outFields: parkFields.join(","),
+            outFields: PARK_FIELDS.join(","),
             f: "geojson",
         });
         const response = await fetch(`${PARKS_URL}?${params}`);
         return response.json();
-    };
-
-    // parks with any of the selected amenities, or every park when none are selected
-    const getFilteredParks = () =>
-        parks.filter(({ properties }) =>
-            selectedAmenities.length === 0 || selectedAmenities.some((amenity) => properties[amenity] === "YES")
-        );
-
-    const updateParkNumberText = () => {
-        parkNumberText = `<strong>${getFilteredParks().length} Park Results</strong>`;
-    };
-
-    const updateStats = () => {
-        $allParkAttributes = parks.map(({ properties }) => ({ ...properties, AREA: properties.Shape__Area }));
-
-        const counts = {};
-        for (const { properties } of parks) {
-            counts[properties.REGION] = (counts[properties.REGION] || 0) + 1;
-        }
-        $regionalStats = Object.entries(counts)
-            .map(([region, count]) => ({ region, count }))
-            .sort((a, b) => b.count - a.count);
     };
 
     const getBounds = (geometry) => {
@@ -68,104 +54,72 @@
         return bounds;
     };
 
-    // built as DOM nodes so text from the parks service is never parsed as HTML
-    const createPopupContent = (properties) => {
-        const content = document.createElement("div");
-        const add = (tag, text) => {
-            const element = document.createElement(tag);
-            element.textContent = text;
-            content.append(element);
-            return element;
-        };
-        add("h3", properties.NAME);
-        add("strong", properties.ADDRESS);
-        add("div", amenityFields.filter((amenity) => properties[amenity] === "YES").join(", "));
-        if (properties.URL) {
-            const link = document.createElement("a");
-            link.href = properties.URL;
-            link.target = "_blank";
-            link.rel = "noreferrer";
-            link.textContent = "More Info";
-            content.append(link);
-        }
-        return content;
-    };
-
-    const triggerParksLottery = (map) => {
-        // some parks have no shape to zoom to
-        const candidates = getFilteredParks().filter((park) => park.geometry);
-        if (candidates.length === 0) return;
-
-        //add disabled attribute to prevent excessive play :)
-        const playButton = document.getElementById("playButton");
-        playButton.setAttribute("disabled", "disabled");
-
-        let timeToRun = candidates.length > 30 ? Math.floor(candidates.length / 3) : candidates.length; //seconds
-
-        //show timer
-        const timerDiv = document.createElement("div");
-        timerDiv.id = "timerDiv";
-        timerDiv.className = "maplibregl-ctrl maplibregl-ctrl-group";
-        timerDiv.textContent = `: ${timeToRun}`;
-        const timerControl = {
-            onAdd: () => timerDiv,
-            onRemove: () => timerDiv.remove(),
-        };
-        map.addControl(timerControl, "bottom-right");
-
-        const timer = setInterval(() => {
-            timeToRun--;
-            timerDiv.textContent = `: ${timeToRun}`;
-
-            const park = candidates[Math.floor(Math.random() * candidates.length)];
-            const bounds = getBounds(park.geometry);
-            map.getSource("picked-park").setData({
-                type: "Feature",
-                properties: {},
-                geometry: { type: "Point", coordinates: bounds.getCenter().toArray() },
-            });
-
-            if (timeToRun <= 0) {
-                clearInterval(timer);
-                playButton.removeAttribute("disabled");
-                map.removeControl(timerControl);
-                map.fitBounds(bounds, { padding: 40 });
-            }
-        }, 1000);
-    };
-
-    const createFilters = (map) => {
-        //populate filter select options from park fields
-        const filterSelect = document.getElementById("filterOptions");
-        const optionStyle = "display:inline-flex;align-items:center;"
-        const filterOptions = amenityFields.map((attribute) =>
-            `<div style="${optionStyle}" class="filterOption">
-                <input type="checkbox" id="${attribute}" name="interest" value="${attribute}" />
-                <label for="${attribute}">${attribute}</label>
-            </div>`
-        );
-        filterSelect.innerHTML = `<fieldset><legend>Filter by Amenities</legend>${filterOptions.join("")}</fieldset><small><a href="#" id="resetFilterButton">Reset Filters</a></small>`;
-
-        const filterInputs = Array.from(filterSelect.querySelectorAll("input"));
-        const applyFilters = () => {
-            selectedAmenities = filterInputs.filter((input) => input.checked).map((input) => input.value);
-            const filter = selectedAmenities.length > 0
-                ? ["any", ...selectedAmenities.map((amenity) => ["==", ["get", amenity], "YES"])]
-                : null;
-            map.setFilter("parks-fill", filter);
-            map.setFilter("parks-outline", filter);
-            updateParkNumberText();
-        };
-        for (const input of filterInputs) {
-            input.addEventListener("click", applyFilters);
-        }
-        document.getElementById("resetFilterButton").addEventListener("click", () => {
-            for (const input of filterInputs) {
-                input.checked = false;
-            }
-            applyFilters();
+    const markPark = (park) => {
+        map.getSource("picked-park").setData({
+            type: "FeatureCollection",
+            features: park
+                ? [{
+                    type: "Feature",
+                    properties: {},
+                    geometry: { type: "Point", coordinates: getBounds(park.geometry).getCenter().toArray() },
+                }]
+                : [],
         });
     };
+
+    const showPark = async (park) => {
+        selectedPark = park;
+        markPark(park);
+        await tick();
+
+        // keep the park clear of the card, which is below it on mobile and beside it on desktop
+        const card = mapContainer.querySelector(".park-card");
+        const padding = { top: 40, right: 40, bottom: 40, left: 40 };
+        if (window.matchMedia("(max-width: 600px)").matches) {
+            padding.bottom += card.offsetHeight + 60;
+        } else {
+            padding.right += card.offsetWidth + 10;
+        }
+        map.fitBounds(getBounds(park.geometry), { padding });
+    };
+
+    const closeCard = () => {
+        selectedPark = null;
+        markPark(null);
+    };
+
+    const triggerParksLottery = () => {
+        const others = candidates.filter((park) => park !== selectedPark);
+        const pool = others.length > 0 ? others : candidates;
+        const pickRandom = () => pool[Math.floor(Math.random() * pool.length)];
+
+        shuffling = true;
+        selectedPark = null;
+        mapContainer.scrollIntoView({ block: "nearest" });
+
+        let stepsLeft = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : SHUFFLE_STEPS;
+        const timer = setInterval(() => {
+            stepsLeft--;
+            const park = pickRandom();
+            if (stepsLeft > 0) {
+                markPark(park);
+                return;
+            }
+            clearInterval(timer);
+            shuffling = false;
+            showPark(park);
+        }, SHUFFLE_INTERVAL);
+    };
+
+    const filterMap = (amenities) => {
+        const filter = amenities.length > 0
+            ? ["any", ...amenities.map((amenity) => ["==", ["get", amenity], "YES"])]
+            : null;
+        map.setFilter("parks-fill", filter);
+        map.setFilter("parks-outline", filter);
+    };
+    // the park layers exist once the parks have loaded
+    $: if (parks.length > 0) filterMap(selectedAmenities);
 
     const createHomeControl = () => {
         const container = document.createElement("div");
@@ -181,7 +135,7 @@
     };
 
     const createMap = (domNode) => {
-        const map = new Map({
+        map = new Map({
             container: domNode,
             style: "https://tiles.openfreemap.org/styles/positron",
             ...HOME,
@@ -232,29 +186,13 @@
             });
 
             map.on("click", "parks-fill", (event) => {
-                new Popup()
-                    .setLngLat(event.lngLat)
-                    .setDOMContent(createPopupContent(event.features[0].properties))
-                    .addTo(map);
+                if (shuffling) return;
+                const { OBJECTID } = event.features[0].properties;
+                showPark(parks.find((park) => park.properties.OBJECTID === OBJECTID));
             });
             map.on("mouseenter", "parks-fill", () => (map.getCanvas().style.cursor = "pointer"));
             map.on("mouseleave", "parks-fill", () => (map.getCanvas().style.cursor = ""));
-
-            createFilters(map);
-            updateParkNumberText();
-            updateStats();
-
-            //add event listener to play button
-            const playButton = document.getElementById("playButton");
-            playButton.removeAttribute("disabled");
-            playButton.addEventListener("click", () => triggerParksLottery(map));
         });
-
-        //delete arrow after 7.5 seconds
-        setTimeout(() => {
-            const arrow = document.getElementById("arrow");
-            arrow.remove();
-        }, 7500);
 
         return {
             destroy() {
@@ -265,138 +203,209 @@
 
 </script>
 
-<div class="app-header">
-    <div>
-        <h1>PARK-Or</h1>
-        <div class="discover"><div class="desktop-hidden">Play &amp; Discover<hr></div>Every Park's a Winner</div>
-    </div>
-    <div id="filterOptions"></div>
-    <div class="button-container">
+<header>
+    <div class="title-bar">
         <div>
-            <button id="playButton" type="button" disabled><img src={playSVG} alt="play icon" /></button>
+            <h1>PARK-Or</h1>
+            <div class="tagline">Where every Park's a Winner</div>
         </div>
+        <button id="playButton" type="button" disabled={shuffling || candidates.length === 0} on:click={triggerParksLottery}>
+            <img src={playSVG} alt="" />Surprise me
+        </button>
     </div>
-</div>
-<div class="container">
+    <div class="filters">
+        <fieldset disabled={parks.length === 0}>
+            <legend class="visually-hidden">Filter by amenities</legend>
+            <div class="chips">
+                {#each Object.entries(AMENITIES) as [field, name]}
+                    <div class="chip">
+                        <input class="visually-hidden" type="checkbox" id={field} value={field} bind:group={selectedAmenities} />
+                        <label for={field}>{name}</label>
+                    </div>
+                {/each}
+            </div>
+        </fieldset>
+        <button id="resetFilterButton" class:unused={selectedAmenities.length === 0} type="button" on:click={() => (selectedAmenities = [])}>Clear</button>
+    </div>
+</header>
+<div class="container" bind:this={mapContainer}>
     <div class="map-view" use:createMap></div>
+    {#if selectedPark}
+        <ParkCard
+            park={selectedPark.properties}
+            canTryAnother={candidates.some((park) => park !== selectedPark)}
+            on:close={closeCard}
+            on:another={triggerParksLottery}
+        />
+    {/if}
 </div>
-{#if parkNumberText}
-    <div class="park-count-text">{@html parkNumberText}</div>
-{/if}
-<p id="arrow" class="animate">&downarrow;</p>
+<div class="map-caption">
+    <strong class="park-count-text">{parks.length > 0 ? `${filteredParks.length} Parks` : "Loading parks..."}</strong>
+    <small class="right">Data Source: <a href={PARKS_URL.replace("/query", "")} target="_blank" rel="noreferrer">City of Charleston GIS</a></small>
+</div>
 
 <style>
-    /* the popup is white in both themes, and the global button style is 64px round */
-    .map-view :global(.maplibregl-popup-content),
-    .map-view :global(.maplibregl-popup-close-button),
-    .map-view :global(.maplibregl-popup-content a) {
-        color: #08363d;
-    }
-    .map-view :global(.maplibregl-popup-content a) {
-        text-decoration: underline;
-    }
-    .map-view :global(.maplibregl-popup-content h3) {
-        margin: 0 1rem 0.5rem 0;
-    }
-    .map-view :global(.maplibregl-popup-close-button) {
-        width: 24px;
-        height: 24px;
+    .container {
+        position: relative;
+        flex: 1 0 320px; /* fills the screen, and the page scrolls if it's too short */
     }
     .map-view :global(.home-control button) {
         font-size: 20px;
         color: #333;
     }
-    .map-view :global(#timerDiv) {
-        padding: 4px 12px;
-    }
 
-    .app-header {
+    /* dark in both themes */
+    header {
+        padding: 1rem 2rem;
+        background-color: #08363d;
+        color: #fff;
+        text-align: left;
+    }
+    .title-bar {
         display: flex;
         justify-content: space-between;
-        text-align: center;
-        vertical-align: middle;
-        margin: 0 2rem;
+        align-items: center;
+        gap: 1rem;
+    }
+    h1 {
+        margin: 0;
+        font-size: 2rem;
+        line-height: 1.2;
+    }
+    .tagline {
+        color: rgba(255, 255, 255, 0.8);
+    }
+    #playButton {
+        display: flex;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 8px;
+        width: auto;
+        height: 48px;
+        padding: 0 20px 0 14px;
+        border-radius: 24px;
+        background-color: var(--orange);
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+    }
+    #playButton:hover:enabled {
+        background-color: #a04010;
+    }
+    #playButton img {
+        width: 24px;
+        height: 24px;
     }
 
-    .button-container {
+    .filters {
+        display: flex;
         align-items: center;
-        text-align: center;
+        gap: 8px;
+        margin-top: 0.75rem;
+    }
+    fieldset {
+        min-width: 0; /* lets the chips scroll instead of widening the page */
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+    .chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+    .chip {
+        position: relative;
+        flex-shrink: 0;
+    }
+    .chip label {
         display: block;
-        padding: 0 1rem;
-        align-self: center;
+        padding: 5px 13px;
+        border: 1px solid rgba(255, 255, 255, 0.5);
+        border-radius: 18px;
+        font-size: 0.875rem;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    .chip label:hover {
+        border-color: #fff;
+    }
+    .chip input:checked + label {
+        border-color: #fff;
+        background-color: #fff;
+        color: #08363d;
+    }
+    .chip input:focus-visible + label {
+        outline: 2px solid #fff;
+        outline-offset: 2px;
+    }
+    #resetFilterButton {
+        flex-shrink: 0;
+        width: auto;
+        height: 36px;
+        padding: 0 8px;
+        border-radius: 18px;
+        background-color: transparent;
+        color: #fff;
+        font: inherit;
+        font-size: 0.875rem;
+        text-decoration: underline;
+    }
+    /* keeps its space so the chips don't rewrap and move the map */
+    #resetFilterButton.unused {
+        visibility: hidden;
+    }
+    .visually-hidden {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        margin: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
     }
 
     .map-view {
-        height: 70vh;
-        width: 100vw;
+        position: absolute;
+        inset: 0;
     }
 
-    .park-count-text {
-        text-align: left;
-        margin: 0.5rem 2rem;
-    }
-
-    .discover {
-        margin: 1em 0;
-    }
-
-    .desktop-hidden {
-        display: none;
-    }
-
-    #filterOptions {
-        /* position: relative;
-        display: none;
+    .map-caption {
+        display: flex;
         flex-wrap: wrap;
-        max-width: 50vw;
-        justify-content: center; */
-        font-size: small;
-        max-width: 60vw;
-        color: rgba(255, 255, 255, 0.87);
-        background-color: #08363d;
+        align-items: baseline;
+        gap: 0 1rem;
+        margin: 0.25rem 2rem 0;
     }
-
-    .animate {
-        animation: bounce 2s infinite;
-    }
-    @keyframes bounce {
-        0%, 20%, 50%, 80%, 100% {
-            transform: translateY(0);
-        }
-        40% {
-            transform: translateY(-30px);
-        }
-        60% {
-            transform: translateY(-15px);
-        }
+    .map-caption a {
+        color: inherit;
+        text-decoration: underline;
     }
 
     @media only screen and (max-width: 600px) {
-        .app-header{
-            flex-direction: column;
-            justify-content:center;
-            align-items:center;
-            text-align: center;
+        header {
+            padding: 0.75rem 1rem;
         }
-        .discover {
-            /* display: none; */
-            color: #c9551c;
-            text-shadow: #fff 0 0 .25px;
+        h1 {
+            font-size: 1.75rem;
         }
-        .desktop-hidden {
-            display: block;
+        .tagline {
+            font-size: 0.875rem;
         }
-        .button-container{
-            display: flex;
-            flex-direction: row;
-            justify-content: center;
-            align-items: center;
-            padding: 1rem 0;
+        .chips {
+            flex-wrap: nowrap;
+            overflow-x: auto;
+            padding: 4px; /* room for the focus outline */
+            scrollbar-width: none;
         }
-        #filterOptions{
-            text-align: left;
+        .chip label {
+            padding: 8px 14px;
         }
-        
+        #resetFilterButton.unused {
+            display: none;
+        }
+        .map-caption {
+            margin: 0.25rem 1rem 0;
+        }
     }
-
 </style>
