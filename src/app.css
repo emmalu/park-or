@@ -67,6 +67,14 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* side pane with the title, filters and footnote, beside a full-height map */
+@media only screen and (min-width: 901px) {
+  #app {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / 300px minmax(0, 1fr);
+  }
+}
+
 @media (prefers-color-scheme: light) {
   :root {
     color: #08363d;
