@@ -139,6 +139,12 @@
         background-color: #e3f0e4;
     }
 
+    @media only screen and (max-width: 900px) {
+        .park-card {
+            top: 48px; /* below the park count */
+            max-height: calc(100% - 98px);
+        }
+    }
     @media only screen and (max-width: 600px) {
         .park-card {
             top: auto;

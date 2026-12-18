@@ -28,12 +28,17 @@
     let selectedPark = null;
     let shuffling = false;
 
-    // parks with any of the selected amenities, or every park when none are selected
+    // parks with all of the selected amenities
     $: filteredParks = parks.filter(({ properties }) =>
-        selectedAmenities.length === 0 || selectedAmenities.some((amenity) => properties[amenity] === "YES")
+        selectedAmenities.every((amenity) => properties[amenity] === "YES")
     );
     // some parks have no shape to zoom to
     $: candidates = filteredParks.filter((park) => park.geometry);
+    // how many parks would be left with each amenity added to the current selection
+    $: amenityCounts = Object.fromEntries(Object.keys(AMENITIES).map((amenity) =>
+        [amenity, filteredParks.filter(({ properties }) => properties[amenity] === "YES").length]
+    ));
+    $: if (selectedPark && !filteredParks.includes(selectedPark)) closeCard();
 
     const fetchParks = async () => {
         const params = new URLSearchParams({
@@ -113,7 +118,7 @@
 
     const filterMap = (amenities) => {
         const filter = amenities.length > 0
-            ? ["any", ...amenities.map((amenity) => ["==", ["get", amenity], "YES"])]
+            ? ["all", ...amenities.map((amenity) => ["==", ["get", amenity], "YES"])]
             : null;
         map.setFilter("parks-fill", filter);
         map.setFilter("parks-outline", filter);
@@ -214,17 +219,18 @@
         </button>
     </div>
     <div class="filters">
-        <fieldset disabled={parks.length === 0}>
+        <fieldset disabled={parks.length === 0 || shuffling}>
             <legend class="visually-hidden">Filter by amenities</legend>
             <div class="chips">
                 {#each Object.entries(AMENITIES) as [field, name]}
-                    <div class="chip">
-                        <input class="visually-hidden" type="checkbox" id={field} value={field} bind:group={selectedAmenities} />
-                        <label for={field}>{name}</label>
+                    <div class="chip" class:empty={parks.length > 0 && amenityCounts[field] === 0}>
+                        <input class="visually-hidden" type="checkbox" id={field} value={field} disabled={amenityCounts[field] === 0} bind:group={selectedAmenities} />
+                        <label for={field}>{name} <span class="count">{parks.length > 0 ? amenityCounts[field] : ""}</span></label>
                     </div>
                 {/each}
             </div>
         </fieldset>
+        <div class="park-count" role="status">{parks.length > 0 ? `${filteredParks.length} Parks` : "Loading parks..."}</div>
         <button id="resetFilterButton" class:unused={selectedAmenities.length === 0} type="button" on:click={() => (selectedAmenities = [])}>Clear</button>
     </div>
 </header>
@@ -239,15 +245,12 @@
         />
     {/if}
 </div>
-<div class="map-caption">
-    <strong class="park-count-text">{parks.length > 0 ? `${filteredParks.length} Parks` : "Loading parks..."}</strong>
-    <small class="right">Data Source: <a href={PARKS_URL.replace("/query", "")} target="_blank" rel="noreferrer">City of Charleston GIS</a></small>
-</div>
 
 <style>
     .container {
         position: relative;
         flex: 1 0 320px; /* fills the screen, and the page scrolls if it's too short */
+        grid-area: 1 / 2 / -1 / -1; /* beside the pane */
     }
     .map-view :global(.home-control button) {
         font-size: 20px;
@@ -256,16 +259,21 @@
 
     /* dark in both themes */
     header {
-        padding: 1rem 2rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+        overflow-y: auto;
+        padding: 1.5rem 1.25rem;
         background-color: #08363d;
         color: #fff;
         text-align: left;
     }
     .title-bar {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
+        flex-direction: column;
+        flex-shrink: 0;
         gap: 1rem;
+        text-align: center;
     }
     h1 {
         margin: 0;
@@ -279,9 +287,10 @@
         display: flex;
         flex-shrink: 0;
         align-items: center;
+        justify-content: center;
         gap: 8px;
         width: auto;
-        height: 48px;
+        height: 44px;
         padding: 0 20px 0 14px;
         border-radius: 24px;
         background-color: var(--orange);
@@ -298,12 +307,13 @@
     }
 
     .filters {
-        display: flex;
+        display: grid;
+        grid-template-columns: 1fr auto;
         align-items: center;
         gap: 8px;
-        margin-top: 0.75rem;
     }
     fieldset {
+        grid-column: 1 / -1;
         min-width: 0; /* lets the chips scroll instead of widening the page */
         margin: 0;
         padding: 0;
@@ -329,6 +339,19 @@
     }
     .chip label:hover {
         border-color: #fff;
+    }
+    .chip.empty label {
+        border-color: rgba(255, 255, 255, 0.25);
+        color: rgba(255, 255, 255, 0.5);
+        cursor: not-allowed;
+    }
+    /* fixed width so the chips don't rewrap as counts change */
+    .count {
+        display: inline-block;
+        min-width: 2ch;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        opacity: 0.75;
     }
     .chip input:checked + label {
         border-color: #fff;
@@ -365,26 +388,33 @@
         white-space: nowrap;
     }
 
+    .park-count {
+        font-weight: 600;
+    }
     .map-view {
         position: absolute;
         inset: 0;
     }
 
-    .map-caption {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        gap: 0 1rem;
-        margin: 0.25rem 2rem 0;
-    }
-    .map-caption a {
-        color: inherit;
-        text-decoration: underline;
-    }
-
-    @media only screen and (max-width: 600px) {
+    /* title beside the button, with one scrolling row of chips below */
+    @media only screen and (max-width: 900px) {
         header {
+            position: relative;
+            display: block;
+            overflow: visible;
             padding: 0.75rem 1rem;
+        }
+        .title-bar {
+            flex-direction: row;
+            justify-content: space-between;
+            text-align: left;
+        }
+        #playButton {
+            align-self: center;
+        }
+        .filters {
+            display: flex;
+            margin-top: 0.75rem;
         }
         h1 {
             font-size: 1.75rem;
@@ -404,8 +434,18 @@
         #resetFilterButton.unused {
             display: none;
         }
-        .map-caption {
-            margin: 0.25rem 1rem 0;
+        /* on the top right of the map, just below the header */
+        .park-count {
+            position: absolute;
+            z-index: 2;
+            top: calc(100% + 10px);
+            right: 10px;
+            padding: 2px 12px;
+            border-radius: 14px;
+            background-color: #fff;
+            color: #08363d;
+            box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1);
+            pointer-events: none;
         }
     }
 </style>
