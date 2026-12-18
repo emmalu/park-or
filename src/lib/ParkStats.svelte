@@ -1,6 +1,7 @@
 
 <script>
     import { allParkAttributes } from "../data/stores";
+    import { NON_AMENITY_FIELDS } from "../data/constants";
     import { onDestroy } from 'svelte';
 
     export let parkFields = [];
@@ -16,7 +17,7 @@
     const summarizeAmenities = (data) => {
       //console.log('parks data', data);
       let amenities = parkFields
-        .filter(field => field !== "OBJECTID" && field !== "Shape__Area" && field !== "FACILITYSITEID" && field !== "ADDRESS" && field !== "NAME" && field !== "REGION" && field !== "URL")
+        .filter(field => !NON_AMENITY_FIELDS.includes(field));
 
       amenities.forEach(amenity => {
           amenitySummaries[amenity] = 0;

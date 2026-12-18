@@ -1,385 +1,264 @@
 <script>
     import playSVG from "./../assets/play-fill.svg";
     import { allParkAttributes, regionalStats } from "../data/stores";
+    import { PARKS_URL, NON_AMENITY_FIELDS, HOME } from "../data/constants";
 
-    import Map from "@arcgis/core/Map";
-    import MapView from "@arcgis/core/views/MapView";
-    import FeatureLayer from "@arcgis/core/layers/FeatureLayer";
-    import GraphicsLayer from "@arcgis/core/layers/GraphicsLayer";
-    import Graphic from "@arcgis/core/Graphic";
-    import PopupTemplate from "@arcgis/core/PopupTemplate";
-    import Point from "@arcgis/core/geometry/Point";
-    import Home from "@arcgis/core/widgets/Home";
-    import ScaleBar from "@arcgis/core/widgets/ScaleBar";
-    import Locate from "@arcgis/core/widgets/Locate";
-    import SimpleMarkerSymbol from "@arcgis/core/symbols/SimpleMarkerSymbol";    
+    import {
+        Map,
+        Popup,
+        LngLatBounds,
+        NavigationControl,
+        GeolocateControl,
+        ScaleControl,
+        setWorkerUrl,
+    } from "maplibre-gl";
+    import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
+    import "maplibre-gl/dist/maplibre-gl.css";
 
-    export let parkNumberText = ""; 
+    // MapLibre can't locate its worker file by itself once bundled
+    setWorkerUrl(workerUrl);
+
+    export let parkNumberText = "";
 
     export let parkFields = [];
 
-    const parkAmenitiesList = (feature) => {
-        let amenitiesList = [];
-        for (const [key, value] of Object.entries(feature.graphic.attributes)) {
-            if (value === "YES") {
-                amenitiesList.push(key);
-            }
-        }
-        let address = feature.graphic.attributes.ADDRESS;
-        let amenities = amenitiesList.sort().join(", ");
-        let url = feature.graphic.attributes.URL;
-        let parksPopup = "";
-        //build popup html
-        if (url != null) {
-            parksPopup = `
-                <div style="text-align:left;">
-                    <h6><strong>${address}</strong></h6>
-                    <div>${amenities}</div>
-                    <h6><a href="${url}" target="_blank" rel="noreferrer" style="font-style: italic;">More Info</a></h6>
-                </div>
-            `;
-        } else {
-            parksPopup = `
-                <div style="text-align:left;">
-                    <h6><strong>${address}</strong></h6>
-                    <div>${amenities}</div>
-                </div>
-            `;
-        }
+    const amenityFields = parkFields.sort().filter((field) => !NON_AMENITY_FIELDS.includes(field));
 
-        return parksPopup;
+    let parks = [];
+    let selectedAmenities = [];
+
+    const fetchParks = async () => {
+        const params = new URLSearchParams({
+            where: "STATUS = 'ACTIVE'",
+            outFields: parkFields.join(","),
+            f: "geojson",
+        });
+        const response = await fetch(`${PARKS_URL}?${params}`);
+        return response.json();
     };
 
-    // 2. Create the PopupTemplate and reference the content elements
-    const popupTemplate = new PopupTemplate({
-        outFields: ["*"],
-        title: "{name}",
-        fieldInfos: [
-            {
-                fieldName: "ADDRESS",
-                label: "Address",
-                visible: true,
-            },
-        ],
-        content: parkAmenitiesList,
-        
-    });
-    const parksLayer = new FeatureLayer({
-        url: "https://services2.arcgis.com/tQaXW7Zb1Vphzvgd/arcgis/rest/services/Parks/FeatureServer/0",
-        outFields: parkFields,
-        definitionExpression: "STATUS = 'ACTIVE'",
-        popupTemplate: popupTemplate,
-        renderer: {
-            // @ts-ignore
-            type: "simple",
-            symbol: {
-                type: "simple-fill",
-                color: "rgba(30, 125, 40, 0.15)",
-                outline: {
-                    color: "rgba(30, 125, 20, 1)",
-                    width: 1
-                }
-            }
-        },
-        title: "Parks",
-        id: "parksLayer",
-        visible: true,
-        opacity: 0.8,
-        listMode: "hide",
-        popupEnabled:true,
-    });
+    // parks with any of the selected amenities, or every park when none are selected
+    const getFilteredParks = () =>
+        parks.filter(({ properties }) =>
+            selectedAmenities.length === 0 || selectedAmenities.some((amenity) => properties[amenity] === "YES")
+        );
 
-    const parkGraphicsLayer = new GraphicsLayer({
-        id: "parkGraphicsLayer",
-        title: "Park Graphics",
-        listMode: "hide",
-        visible: true,
-        opacity: 0.8,
-    });
+    const updateParkNumberText = () => {
+        parkNumberText = `<strong>${getFilteredParks().length} Park Results</strong>`;
+    };
 
-    const queryParksData = async(view, layer) => {
-        // query parksLayer
-        const attrQuery = parksLayer.createQuery();
-        attrQuery.where = "STATUS = 'ACTIVE'";
-        attrQuery.outFields = parkFields;
+    const updateStats = () => {
+        $allParkAttributes = parks.map(({ properties }) => ({ ...properties, AREA: properties.Shape__Area }));
 
-        const allParksDataQuery = await parksLayer.queryFeatures(attrQuery);
-        const allParkAttrResults = await allParksDataQuery.features.map((feature) => {
-            return {
-                OBJECTID: feature.attributes.OBJECTID,
-                NAME: feature.attributes.NAME,
-                REGION: feature.attributes.REGION,
-                RESTROOM: feature.attributes.RESTROOM,
-                BASEBALL: feature.attributes.BASEBALL,
-                BASKETBALL: feature.attributes.BASKETBALL,
-                BOATING: feature.attributes.BOATING,
-                FISHING: feature.attributes.FISHING,
-                SOCCER: feature.attributes.SOCCER,
-                TENNIS: feature.attributes.TENNIS,
-                ULTIMATEGOLF: feature.attributes.ULTIMATEGOLF,
-                CYCLING: feature.attributes.CYCLING,
-                DOGPARK: feature.attributes.DOGPARK,
-                PICNICAREA: feature.attributes.PICNICAREA,
-                PLAYGROUND: feature.attributes.PLAYGROUND,
-                MULTIPURPOSEFIELD: feature.attributes.MULTIPURPOSEFIELD,
-                SKATE: feature.attributes.SKATE,
-                AREA: feature.attributes.Shape__Area,
-            };
-        });
-        //update parks data
-        $allParkAttributes = allParkAttrResults;
-        
-        //update center text
-        parkNumberText = `<strong>${allParkAttrResults.length-1}</strong> Total <strong>Parks</strong>`;
+        const counts = {};
+        for (const { properties } of parks) {
+            counts[properties.REGION] = (counts[properties.REGION] || 0) + 1;
+        }
+        $regionalStats = Object.entries(counts)
+            .map(([region, count]) => ({ region, count }))
+            .sort((a, b) => b.count - a.count);
+    };
 
-        const statsQuery = parksLayer.createQuery();
-        statsQuery.where = "STATUS = 'ACTIVE'";
-        statsQuery.returnGeometry = false;
-        statsQuery.outStatistics = [
-            // @ts-ignore
-            {
-                onStatisticField: "OBJECTID",
-                outStatisticFieldName: "count",
-                statisticType: "count"
-            }
-        ];
-        statsQuery.groupByFieldsForStatistics = ["REGION"];
+    const getBounds = (geometry) => {
+        const bounds = new LngLatBounds();
+        const polygons = geometry.type === "MultiPolygon" ? geometry.coordinates : [geometry.coordinates];
+        for (const point of polygons.flat(2)) {
+            bounds.extend(point);
+        }
+        return bounds;
+    };
 
-        const regionalStatQuery = await parksLayer.queryFeatures(statsQuery);
-        const regionalStatResults = await regionalStatQuery.features.map((feature) => {
-            return {
-                region: feature.attributes.REGION,
-                count: feature.attributes.count
-            };
-        }).sort((a, b) => b.count - a.count);        
-        //update regional stats
-        $regionalStats = regionalStatResults;
-    }
-    
-    const triggerParksLottery = (view, layer) => {
+    // built as DOM nodes so text from the parks service is never parsed as HTML
+    const createPopupContent = (properties) => {
+        const content = document.createElement("div");
+        const add = (tag, text) => {
+            const element = document.createElement(tag);
+            element.textContent = text;
+            content.append(element);
+            return element;
+        };
+        add("h3", properties.NAME);
+        add("strong", properties.ADDRESS);
+        add("div", amenityFields.filter((amenity) => properties[amenity] === "YES").join(", "));
+        if (properties.URL) {
+            const link = document.createElement("a");
+            link.href = properties.URL;
+            link.target = "_blank";
+            link.rel = "noreferrer";
+            link.textContent = "More Info";
+            content.append(link);
+        }
+        return content;
+    };
+
+    const triggerParksLottery = (map) => {
+        // some parks have no shape to zoom to
+        const candidates = getFilteredParks().filter((park) => park.geometry);
+        if (candidates.length === 0) return;
+
         //add disabled attribute to prevent excessive play :)
         const playButton = document.getElementById("playButton");
         playButton.setAttribute("disabled", "disabled");
-        
-        layer.queryFeatures().then((results) => {
-            //results.features.length);
-            let featureCount = results.features.length;
-            if (featureCount > 0) {
 
-                let timeToRun = (featureCount > 30) ? Math.floor(results.features.length / 3) : featureCount; //seconds
-                //start timer
-                let timer = setInterval(() => {
-                    timeToRun--;
-                    //loop through parks
-                    const parksCount = results.features.length;
-                    const randomPark = Math.floor(Math.random() * (parksCount-1));
-                    const park = results.features[randomPark];
-                    const parkAttributes = park.attributes;
-                    const parkGeometry = park.geometry;
-                    const parkCenter = parkGeometry.centroid;
-                    const parkCenterPoint = new Point({
-                        x: parkCenter.x,
-                        y: parkCenter.y,
-                        spatialReference: view.spatialReference
-                    });
-                    //create vector symbol
-                    const playSymbol = new SimpleMarkerSymbol({
-                        color: [201, 85, 28, 0.75],
-                        outline: null
-                    });
-                    const parkGraphic = new Graphic({
-                        geometry: parkCenterPoint,
-                        symbol: playSymbol,
-                        attributes: parkAttributes
-                    }); 
-                    parkGraphicsLayer.removeAll();
-                    parkGraphicsLayer.add(parkGraphic);
-                    updateTimer();
-                    if (timeToRun <= 0){
-                        clearInterval(timer);
-                        playButton.removeAttribute("disabled");
-                        removeTimer();
-                        if(timeToRun === 0){
-                            view.goTo(parkGeometry);
-                        }
-                        if(timeToRun < 0){
-                            throw new Error("Time to run is less than 0. Something went wrong. :( Please refresh the browser & Park-or again!");
-                        }
-                    }
+        let timeToRun = candidates.length > 30 ? Math.floor(candidates.length / 3) : candidates.length; //seconds
 
-                }, 1000);
+        //show timer
+        const timerDiv = document.createElement("div");
+        timerDiv.id = "timerDiv";
+        timerDiv.className = "maplibregl-ctrl maplibregl-ctrl-group";
+        timerDiv.textContent = `: ${timeToRun}`;
+        const timerControl = {
+            onAdd: () => timerDiv,
+            onRemove: () => timerDiv.remove(),
+        };
+        map.addControl(timerControl, "bottom-right");
 
-                //show timer
-                const timerStyle = "width: 8vw; padding:4px 2px;"
-                const timerDiv = document.createElement("div");
-                timerDiv.id = "timerDiv";
-                timerDiv.classList.add("esri-widget");
-                timerDiv.innerHTML = `<div class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
-                view.ui.add(timerDiv, "bottom-right");
+        const timer = setInterval(() => {
+            timeToRun--;
+            timerDiv.textContent = `: ${timeToRun}`;
 
-                //update timer
-                const updateTimer = () => {
-                    timerDiv.innerHTML = `<div class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
-                }
-                
-                //remove timer
-                const removeTimer = () => {
-                    view.ui.remove(timerDiv);
-                }
+            const park = candidates[Math.floor(Math.random() * candidates.length)];
+            const bounds = getBounds(park.geometry);
+            map.getSource("picked-park").setData({
+                type: "Feature",
+                properties: {},
+                geometry: { type: "Point", coordinates: bounds.getCenter().toArray() },
+            });
+
+            if (timeToRun <= 0) {
+                clearInterval(timer);
+                playButton.removeAttribute("disabled");
+                map.removeControl(timerControl);
+                map.fitBounds(bounds, { padding: 40 });
             }
-            else {
-                throw new Error("No parks found. Please refresh the mapview & find a new amenity, to Park-or!");
+        }, 1000);
+    };
+
+    const createFilters = (map) => {
+        //populate filter select options from park fields
+        const filterSelect = document.getElementById("filterOptions");
+        const optionStyle = "display:inline-flex;align-items:center;"
+        const filterOptions = amenityFields.map((attribute) =>
+            `<div style="${optionStyle}" class="filterOption">
+                <input type="checkbox" id="${attribute}" name="interest" value="${attribute}" />
+                <label for="${attribute}">${attribute}</label>
+            </div>`
+        );
+        filterSelect.innerHTML = `<fieldset><legend>Filter by Amenities</legend>${filterOptions.join("")}</fieldset><small><a href="#" id="resetFilterButton">Reset Filters</a></small>`;
+
+        const filterInputs = Array.from(filterSelect.querySelectorAll("input"));
+        const applyFilters = () => {
+            selectedAmenities = filterInputs.filter((input) => input.checked).map((input) => input.value);
+            const filter = selectedAmenities.length > 0
+                ? ["any", ...selectedAmenities.map((amenity) => ["==", ["get", amenity], "YES"])]
+                : null;
+            map.setFilter("parks-fill", filter);
+            map.setFilter("parks-outline", filter);
+            updateParkNumberText();
+        };
+        for (const input of filterInputs) {
+            input.addEventListener("click", applyFilters);
+        }
+        document.getElementById("resetFilterButton").addEventListener("click", () => {
+            for (const input of filterInputs) {
+                input.checked = false;
             }
-            
+            applyFilters();
         });
-    }
+    };
 
-    const createMap = (domNode, results) => {
+    const createHomeControl = () => {
+        const container = document.createElement("div");
+        return {
+            onAdd: (map) => {
+                container.className = "maplibregl-ctrl maplibregl-ctrl-group home-control";
+                container.innerHTML = '<button type="button" title="Default map view" aria-label="Default map view">&#8962;</button>';
+                container.firstChild.addEventListener("click", () => map.flyTo(HOME));
+                return container;
+            },
+            onRemove: () => container.remove(),
+        };
+    };
+
+    const createMap = (domNode) => {
         const map = new Map({
-          basemap: "gray-vector",
-          layers: [parksLayer, parkGraphicsLayer],
-        });
-        // Create the mapView from the map
-        const view = new MapView({
-          container: domNode,
-          map: map,
-          zoom: 10,
-          center: [-79.95, 32.8], // Charleston longitude, latitude,
-          constraints: {
+            container: domNode,
+            style: "https://tiles.openfreemap.org/styles/positron",
+            ...HOME,
             minZoom: 10,
             maxZoom: 15,
-            rotationEnabled: false,
-          },
-          popup: {
-            dockEnabled: true,
-            dockOptions: {
-              buttonEnabled: false,
-              breakpoint: false,
-              position: "top-right",
-            },
-            collapseEnabled: false,
-          },
+            maxPitch: 0,
+            dragRotate: false,
         });
-        /* view.watch("center", (center) => {
-            const { latitude, longitude } = center;
-            parkNumberText = `Lat: ${latitude.toFixed(2)} | Lon: ${longitude.toFixed(2)}`;
-        }); */
+        map.touchZoomRotate.disableRotation();
+        map.keyboard.disableRotation();
 
-        view.when(async () => {
-            const parksLayerView = await view.whenLayerView(parksLayer);
-            
-            parksLayerView.when(() => {
+        map.addControl(new NavigationControl({ showCompass: false }), "top-left");
+        map.addControl(createHomeControl(), "top-left");
+        map.addControl(new GeolocateControl({}), "top-left");
+        map.addControl(new ScaleControl({}), "bottom-left");
 
-                //populate filter select options from park fields
-                const filterSelect = document.getElementById("filterOptions");
-                let filterSelectHTML = '<fieldset><legend>Filter by Amenities</legend>';
-                const optionStyle = "display:inline-flex;align-items:center;"
-                const filterOptions = parkFields.sort().map((attribute) => {
-                    if(attribute !== "OBJECTID" && attribute !== "Shape__Area" && attribute !== "FACILITYSITEID" && attribute !== "NAME" && attribute !== "ADDRESS" && attribute !== "REGION" && attribute !== "URL")
-                    return `<div style="${optionStyle}" class="filterOption">
-                                <input type="checkbox" id="${attribute}" name="interest" value="${attribute}" />
-                                <label for="${attribute}">${attribute}</label>
-                            </div>`;
-                });
-                filterSelectHTML += filterOptions.join("");
-                filterSelectHTML += '</fieldset><small><a href="#" id="resetFilterButton">Reset Filters</a></small>';
-                filterSelect.innerHTML = filterSelectHTML;
+        const parksRequest = fetchParks();
+        map.on("load", async () => {
+            const parksData = await parksRequest;
+            parks = parksData.features;
 
-                const filterParksLayer = (parksLayerView, filterInputs) => {
-                    return () => {
-                        const checkedInputs = Array.from(filterInputs).filter((input) => input.checked);
-                        if(checkedInputs.length > 0){
-                            const checkedInputsValues = checkedInputs.map((input) => input.value);
-                            const checkedInputsValuesString = checkedInputsValues.join(" = 'YES' OR ");
-                            const checkedInputsValuesQuery = `${checkedInputsValuesString} = 'YES'`;
-                            //console.log(checkedInputsValuesQuery);
-                            parksLayerView.filter = {
-                                where: checkedInputsValuesQuery
-                            };
-                            
-                        } else {
-                            parksLayerView.filter = null;
-
-                        }
-
-                    }
-                }
-                //add event listener to each filter input
-                const filterInputs = document.querySelectorAll("input[name='interest']");
-                for (const filterInput of filterInputs) {
-                    filterInput.addEventListener('click', filterParksLayer(parksLayerView, filterInputs));
-                }
-
-                //get reset button
-                const resetButton = document.getElementById("resetFilterButton");
-                //add event listener to filter button
-                resetButton.addEventListener("click", () => {
-                    //clear all inputs
-                    const filterInputs = document.querySelectorAll("input[name='interest']");
-                    for (const input of filterInputs) {
-                        // @ts-ignore
-                        input.checked = false;
-                    }       
-                    filterParksLayer(parksLayerView, filterInputs)();          
-                });
-
-                //add event listener to play button
-                const playButton = document.getElementById("playButton");
-                playButton.removeAttribute("disabled");
-                playButton.addEventListener("click", () => {
-                    triggerParksLottery(view, parksLayerView);
-                });                
-                
-                queryParksData(view, parksLayer);
+            map.addSource("parks", {
+                type: "geojson",
+                // the map can't draw parks without a shape, but they still count in the stats
+                data: { ...parksData, features: parks.filter((park) => park.geometry) },
+            });
+            map.addLayer({
+                id: "parks-fill",
+                type: "fill",
+                source: "parks",
+                paint: { "fill-color": "rgba(30, 125, 40, 0.15)" },
+            });
+            map.addLayer({
+                id: "parks-outline",
+                type: "line",
+                source: "parks",
+                paint: { "line-color": "rgb(30, 125, 20)", "line-opacity": 0.8, "line-width": 1.3 },
+            });
+            map.addSource("picked-park", {
+                type: "geojson",
+                data: { type: "FeatureCollection", features: [] },
+            });
+            map.addLayer({
+                id: "picked-park",
+                type: "circle",
+                source: "picked-park",
+                paint: { "circle-color": "rgba(201, 85, 28, 0.75)", "circle-radius": 8 },
             });
 
-            parksLayerView.watch("updating", (val) => {
-                if (!val) {
-                    // all layer views are done updating
-                    const updateParkNumberText = async() => {
-                        const featureCount = await parksLayerView.queryFeatureCount();
-                        parkNumberText = `<strong>${featureCount} Park Results</strong>`;
-                    }
-                    
-                    //update center text
-                    updateParkNumberText();
-                }
+            map.on("click", "parks-fill", (event) => {
+                new Popup()
+                    .setLngLat(event.lngLat)
+                    .setDOMContent(createPopupContent(event.features[0].properties))
+                    .addTo(map);
             });
-            
+            map.on("mouseenter", "parks-fill", () => (map.getCanvas().style.cursor = "pointer"));
+            map.on("mouseleave", "parks-fill", () => (map.getCanvas().style.cursor = ""));
+
+            createFilters(map);
+            updateParkNumberText();
+            updateStats();
+
+            //add event listener to play button
+            const playButton = document.getElementById("playButton");
+            playButton.removeAttribute("disabled");
+            playButton.addEventListener("click", () => triggerParksLottery(map));
         });
 
-        // Create mapview widgets
-        const home = new Home({
-            view: view
-        });
-        const scaleBar = new ScaleBar({
-            view: view,
-        });
-        const locator = new Locate({
-            view: view,
-            goToOverride: (view, options) => {
-                options.target.scale = 1500;
-                return view.goTo(options.target);
-            },
-        });
-        // Add the widgets to the top left corner of the view
-        view.ui.add(home, "top-left");
-        view.ui.add(locator, "top-left");
-        view.ui.add(scaleBar, "bottom-left");
-
-        //delete arrow after 10 seconds
+        //delete arrow after 7.5 seconds
         setTimeout(() => {
             const arrow = document.getElementById("arrow");
             arrow.remove();
         }, 7500);
 
         return {
-            view,
-            update() {
-                //update regional stats
-            },
             destroy() {
-                view.container = null;
+                map.remove();
             },
         };
     }
@@ -407,7 +286,29 @@
 <p id="arrow" class="animate">&downarrow;</p>
 
 <style>
-    @import "@arcgis/core/assets/esri/themes/dark/main.css";
+    /* the popup is white in both themes, and the global button style is 64px round */
+    .map-view :global(.maplibregl-popup-content),
+    .map-view :global(.maplibregl-popup-close-button),
+    .map-view :global(.maplibregl-popup-content a) {
+        color: #08363d;
+    }
+    .map-view :global(.maplibregl-popup-content a) {
+        text-decoration: underline;
+    }
+    .map-view :global(.maplibregl-popup-content h3) {
+        margin: 0 1rem 0.5rem 0;
+    }
+    .map-view :global(.maplibregl-popup-close-button) {
+        width: 24px;
+        height: 24px;
+    }
+    .map-view :global(.home-control button) {
+        font-size: 20px;
+        color: #333;
+    }
+    .map-view :global(#timerDiv) {
+        padding: 4px 12px;
+    }
 
     .app-header {
         display: flex;
