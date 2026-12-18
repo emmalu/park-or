@@ -33,7 +33,7 @@
         if (url != null) {
             parksPopup = `
                 <div style="text-align:left;">
-                    <h6 class="font-weight: bolder;">${address}</h6>
+                    <h6><strong>${address}</strong></h6>
                     <div>${amenities}</div>
                     <h6><a href="${url}" target="_blank" rel="noreferrer" style="font-style: italic;">More Info</a></h6>
                 </div>
@@ -41,7 +41,7 @@
         } else {
             parksPopup = `
                 <div style="text-align:left;">
-                    <h6>${address}</h6>
+                    <h6><strong>${address}</strong></h6>
                     <div>${amenities}</div>
                 </div>
             `;
@@ -214,12 +214,12 @@
                 const timerDiv = document.createElement("div");
                 timerDiv.id = "timerDiv";
                 timerDiv.classList.add("esri-widget");
-                timerDiv.innerHTML = `<div id="timerDiv" class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
+                timerDiv.innerHTML = `<div class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
                 view.ui.add(timerDiv, "bottom-right");
 
                 //update timer
                 const updateTimer = () => {
-                    timerDiv.innerHTML = `<div id="timerDiv" class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
+                    timerDiv.innerHTML = `<div class="esri-widget" style="${timerStyle}"><span>: ${timeToRun}</span></div>`;
                 }
                 
                 //remove timer
@@ -282,7 +282,7 @@
                             </div>`;
                 });
                 filterSelectHTML += filterOptions.join("");
-                filterSelectHTML += '</legend></fieldset><small><a href="#" id="resetFilterButton">Reset Filters</a></small>';
+                filterSelectHTML += '</fieldset><small><a href="#" id="resetFilterButton">Reset Filters</a></small>';
                 filterSelect.innerHTML = filterSelectHTML;
 
                 const filterParksLayer = (parksLayerView, filterInputs) => {
@@ -389,7 +389,7 @@
 <div class="app-header">
     <div>
         <h1>PARK-Or</h1>
-        <p class="discover"><span class="desktop-hidden">Play & Discover<hr/></span>Every Park's a Winner</p>
+        <div class="discover"><div class="desktop-hidden">Play &amp; Discover<hr></div>Every Park's a Winner</div>
     </div>
     <div id="filterOptions"></div>
     <div class="button-container">
@@ -399,7 +399,7 @@
     </div>
 </div>
 <div class="container">
-    <div class="map-view" use:createMap />
+    <div class="map-view" use:createMap></div>
 </div>
 {#if parkNumberText}
     <div class="park-count-text">{@html parkNumberText}</div>
@@ -435,6 +435,10 @@
         margin: 0.5rem 2rem;
     }
 
+    .discover {
+        margin: 1em 0;
+    }
+
     .desktop-hidden {
         display: none;
     }
@@ -447,6 +451,7 @@
         justify-content: center; */
         font-size: small;
         max-width: 60vw;
+        color: rgba(255, 255, 255, 0.87);
         background-color: #08363d;
     }
 
@@ -478,7 +483,7 @@
             text-shadow: #fff 0 0 .25px;
         }
         .desktop-hidden {
-            display: inline;
+            display: block;
         }
         .button-container{
             display: flex;
