@@ -72,9 +72,6 @@ button:disabled {
   a:hover {
     color: rgb(56, 223, 142, 0.56);
   }
-  button {
-    background-color: #f9f9f9;
-  }
   button:disabled {
     opacity: 0.5;
     cursor: not-allowed;

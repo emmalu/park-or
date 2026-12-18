@@ -57,6 +57,7 @@
 
     @media only screen and (max-width: 600px) {
         .chart-section {
+            width: auto;
             margin: 0 4rem 20vh 4rem;
             text-align: left;
         }
