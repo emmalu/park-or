@@ -1,0 +1,1 @@
+import{aa as t,ab as s,ag as r,ac as e,dV as p}from"./index-e26187ea.js";let o=class extends p{constructor(a){super(a),this.sourcePoint=null,this.mapPoint=null}};t([s()],o.prototype,"sourcePoint",void 0),t([s({type:r})],o.prototype,"mapPoint",void 0),o=t([e("esri.layers.support.ControlPoint")],o);export{o as p};

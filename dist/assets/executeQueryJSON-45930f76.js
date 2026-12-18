@@ -1,0 +1,1 @@
+import{aq as f,ar as i,as as m}from"./index-e26187ea.js";import{y as u}from"./query-dfa3c1a3.js";async function S(a,r,t,n){const o=await p(a,r,t,n);return f.fromJSON(o)}async function p(a,r,t,n){const o=i(a),c={...t},s=m.from(r),{data:e}=await u(o,s,s.sourceSpatialReference,c,n);return e}export{p as a,S as s};
